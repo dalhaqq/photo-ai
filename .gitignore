@@ -1,0 +1,33 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Photo AI data (large files)
+data/photos/
+data/thumbnails/
+data/embeddings/
+data/index/
+data/faces/
+data/photos.db
+data/photos.db-wal
+data/photos.db-shm
+
+# Environment config
+.env
+
+# Model cache
+.insightface/
+
+# IDE
+.vscode/
+.idea/
+
+*.log
+*.bak

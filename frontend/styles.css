@@ -1,0 +1,35 @@
+/*
+  Photo AI — supplementary styles
+  (Tailwind CDN handles utilities; these are component overrides)
+*/
+
+/* Masonry column count control via CSS custom property */
+.masonry { --cols: 2; column-count: var(--cols); }
+
+/* Smooth dark scroll on Firefox */
+html { scrollbar-color: #333 #0f0f0f; scrollbar-width: thin; }
+
+/* Leaflet popup dark theme */
+.leaflet-popup-content-wrapper {
+  background: #1a1a1a !important;
+  color: #e5e5e5 !important;
+  border: 1px solid #333 !important;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.5) !important;
+}
+.leaflet-popup-tip { background: #1a1a1a !important; }
+
+/* Image skeleton while loading */
+.masonry-item { background: linear-gradient(90deg, #1a1a1a 25%, #222 50%, #1a1a1a 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+.masonry-item img.loaded { background: none; animation: none; }
+
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Modal scrollbar */
+.modal-content::-webkit-scrollbar { width: 4px; }
+.modal-content::-webkit-scrollbar-thumb { background: #333; }

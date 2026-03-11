@@ -1,0 +1,1677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Photo AI — Local Gallery</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* ── Custom properties ───────────────────────────────────────── */
+    :root {
+      --bg:          #0d0f12;   /* blue-black, not pure gray */
+      --surface:     #161820;
+      --surface2:    #1e2028;
+      --border:      #2a2d38;
+      --accent:      #3b82f6;
+      --accent-hover:#2563eb;
+      --text:        #e5e7eb;
+      --muted:       #888ea0;  /* slightly cool/blue muted */
+      --caption:     #b0a898;  /* warm stone tone for AI captions */
+      --link:        #60a5fa;  /* blue-400, text link accent */
+      --success:     #22c55e;
+      --error:       #ef4444;
+
+      /* ── Derived tokens ─────────────────────────────────────── */
+      --overlay-bg:      rgba(0,0,0,0.82);    /* unified modal backdrops */
+      --accent-glow:     rgba(59,130,246,0.15); /* focus ring glow */
+      --accent-subtle:   rgba(59,130,246,0.14); /* accent tint backgrounds */
+      --shadow-sm:       0 1px 2px rgba(0,0,0,0.6);
+      --shadow-md:       0 4px 24px rgba(0,0,0,0.4);
+      --shadow-lg:       0 8px 32px rgba(0,0,0,0.5);
+      --radius-sm:       4px;
+      --radius-md:       8px;
+      --radius-lg:       12px;
+      --radius-pill:     24px;
+      --duration-fast:   0.15s;
+      --duration-normal: 0.2s;
+      --duration-slow:   0.3s;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+    }
+
+    /* ── Masonry Grid ────────────────────────────────────────────── */
+    .masonry {
+      column-count: 2;
+      column-gap: 4px;
+    }
+    @media (min-width: 640px)  { .masonry { column-count: 3; } }
+    @media (min-width: 900px)  { .masonry { column-count: 4; } }
+    @media (min-width: 1200px) { .masonry { column-count: 5; } }
+    @media (min-width: 1600px) { .masonry { column-count: 6; } }
+
+    .masonry-item {
+      break-inside: avoid;
+      margin-bottom: 4px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--surface);
+    }
+    .masonry-item img {
+      width: 100%;
+      display: block;
+      transition: transform 0.2s ease;
+    }
+    .masonry-item:hover img { transform: scale(1.03); }
+    .masonry-item .overlay {
+      position: absolute; inset: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.7) 0%, transparent 50%);
+      opacity: 0;
+      transition: opacity 0.2s;
+      display: flex; align-items: flex-end; padding: 8px;
+    }
+    .masonry-item:hover .overlay { opacity: 1; }
+    .masonry-item .caption {
+      font-size: 11px; color: var(--text); line-height: 1.3;
+      text-shadow: var(--shadow-sm);
+    }
+
+    /* ── Navigation ──────────────────────────────────────────────── */
+    .nav { background: var(--surface); border-bottom: 1px solid var(--border); }
+
+    /* ── Search bar ──────────────────────────────────────────────── */
+    .search-bar {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      color: var(--text);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .search-bar:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    /* ── Modal ───────────────────────────────────────────────────── */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 2000;
+      background: var(--overlay-bg);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .modal-content {
+      background: var(--surface);
+      border-radius: 12px;
+      max-width: 1100px; width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+    }
+    @media (max-width: 768px) {
+      .modal-content { grid-template-columns: 1fr; }
+    }
+
+    /* ── Sidebar tabs ────────────────────────────────────────────── */
+    .tab-btn {
+      padding: 6px 14px; border-radius: 16px;
+      font-size: 13px; cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .tab-btn.active {
+      background: var(--accent); color: #fff;
+    }
+    .tab-btn:not(.active) {
+      color: var(--muted);
+    }
+    .tab-btn:not(.active):hover {
+      background: var(--surface2); color: var(--text);
+    }
+
+    /* ── People grid ─────────────────────────────────────────────── */
+    .face-avatar {
+      width: 96px; height: 96px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.2s, transform 0.15s;
+    }
+    .face-avatar:hover {
+      border-color: var(--accent);
+      transform: scale(1.05);
+    }
+
+    /* ── Timeline month ──────────────────────────────────────────── */
+    .timeline-month { margin-bottom: 32px; }
+    .timeline-month h2 {
+      font-size: 18px; font-weight: 600;
+      margin-bottom: 12px; color: var(--text);
+      padding: 8px 0; border-bottom: 1px solid var(--border);
+    }
+
+    /* ── Map ─────────────────────────────────────────────────────── */
+    #map { height: 520px; border-radius: 8px; }
+
+    /* ── Scrollbar ───────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Loading spinner ─────────────────────────────────────────── */
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Toast ───────────────────────────────────────────────────── */
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; z-index: 100;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 20px;
+      font-size: 14px; box-shadow: var(--shadow-md);
+      animation: slide-in 0.3s ease;
+    }
+    @keyframes slide-in { from { transform: translateX(120%); } to { transform: none; } }
+
+    /* ── Index progress bar ──────────────────────────────────────── */
+    .progress-bar {
+      height: 4px; background: var(--border); border-radius: 2px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; background: var(--accent);
+      transition: width 0.5s ease;
+      border-radius: 2px;
+    }
+
+    /* ── Duplicate badge ─────────────────────────────────────────── */
+    .dup-badge {
+      position: absolute; top: 4px; right: 4px;
+      background: color-mix(in srgb, var(--error) 85%, transparent); color: #fff;
+      font-size: 9px; font-weight: 700; border-radius: var(--radius-sm);
+      padding: 2px 5px; letter-spacing: 0.5px;
+    }
+
+    /* ── Lazy image ──────────────────────────────────────────────── */
+    img.lazy { opacity: 0; transform: scale(1.015); transition: opacity 0.4s ease, transform 0.4s ease; will-change: opacity, transform; }
+    img.lazy.loaded { opacity: 1; transform: none; }
+
+    /* ── Photo card entrance ─────────────────────────────────────── */
+    @keyframes photo-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .masonry-item { animation: photo-in 0.32s ease both; }
+
+    /* ── Modal open / close ──────────────────────────────────────── */
+    @keyframes backdrop-in  { from { background: rgba(0,0,0,0); } }
+    @keyframes backdrop-out { to   { opacity: 0; } }
+    @keyframes modal-in  { from { opacity: 0; transform: scale(0.97) translateY(6px); } to { opacity: 1; transform: none; } }
+    @keyframes modal-out { to   { opacity: 0; transform: scale(0.97) translateY(6px); } }
+
+    .modal-backdrop:not(.hidden) { animation: backdrop-in 0.2s ease both; }
+    .modal-backdrop:not(.hidden) .modal-content { animation: modal-in 0.28s cubic-bezier(0.25, 1, 0.5, 1) both; }
+
+    /* ── Progress bar shimmer ────────────────────────────────────── */
+    .progress-fill { position: relative; overflow: hidden; }
+    .progress-fill::after {
+      content: ''; position: absolute; inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+      transform: translateX(-100%);
+      animation: bar-shimmer 2s ease infinite;
+    }
+    @keyframes bar-shimmer { to { transform: translateX(300%); } }
+
+    /* ── Tablet: two-row nav + touch targets (≤ 900px) ─────────── */
+    @media (max-width: 900px) {
+      /* Wrap nav to two rows: [logo · search · settings] / [tabs] */
+      .nav-inner { flex-wrap: wrap; row-gap: 0; }
+      .nav-inner .nav-search { max-width: none; }
+      .nav-settings { order: 3; }
+      .nav-tabs {
+        order: 10; flex: 0 0 100%;
+        padding: 6px 0 10px;
+        border-top: 1px solid var(--border);
+        overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+      }
+      .nav-tabs::-webkit-scrollbar { display: none; }
+    }
+
+    /* ── Touch targets (coarse pointer = touch screen) ───────────── */
+    @media (pointer: coarse) {
+      #modalPrev, #modalNext { width: 48px; height: 48px; font-size: 22px; }
+    }
+
+    /* ── Nav accent underline ────────────────────────────────────── */
+    .nav { position: relative; }
+    .nav::after {
+      content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 1px; pointer-events: none;
+      background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--accent) 40%, transparent) 25%, color-mix(in srgb, var(--accent) 40%, transparent) 75%, transparent 100%);
+    }
+
+    /* ── Logo wordmark ───────────────────────────────────────────── */
+    .logo-word { letter-spacing: -0.4px; font-weight: 600; font-size: 17px; }
+    .logo-word em { font-style: normal; color: var(--accent); font-weight: 800; }
+
+    /* ── Tab active glow ─────────────────────────────────────────── */
+    .tab-btn.active {
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 10px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+
+    /* ── Hero stats strip ────────────────────────────────────────── */
+    #statsBar { gap: 0; padding: 10px 8px 14px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .stat-item { display: flex; flex-direction: column; gap: 3px; padding: 4px 28px 4px 8px; border-right: 1px solid var(--border); flex-shrink: 0; }
+    .stat-item:last-child { border-right: none; }
+    .stat-num { font-size: 22px; font-weight: 700; color: var(--text); letter-spacing: -0.6px; line-height: 1; }
+    .stat-label { font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); }
+
+    /* ── Modal caption — warm stone tone ────────────────────────── */
+    #modalCaption { color: var(--caption); }
+
+    /* ── Album type badges ───────────────────────────────────────── */
+    .album-badge { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; padding: 2px 6px; border-radius: var(--radius-sm); }
+    .album-badge-smart  { background: var(--accent-subtle); color: var(--link); }
+    .album-badge-manual { background: rgba(255,255,255,0.06); color: var(--muted); }
+
+    /* ── Search empty state ──────────────────────────────────────── */
+    .empty-state {
+      column-span: all; text-align: center;
+      padding: 72px 24px; display: flex; flex-direction: column;
+      align-items: center; gap: 12px;
+    }
+    .empty-state svg { opacity: 0.18; margin-bottom: 4px; }
+    .empty-state .empty-label { color: var(--text); font-size: 15px; font-weight: 500; }
+    .empty-state .empty-hint  { color: var(--muted); font-size: 12px; max-width: 320px; line-height: 1.6; }
+
+    /* ── Visually hidden (screen reader only) ────────────────────── */
+    .sr-only {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+    }
+
+    /* ── Keyboard focus for interactive cards ────────────────────── */
+    .masonry-item:focus-visible,
+    [role="button"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      z-index: 1;
+    }
+
+    /* ── Prompt modal ─────────────────────────────────────────────── */
+    .prompt-backdrop {
+      position: fixed; inset: 0; z-index: 3000;
+      background: var(--overlay-bg);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+      animation: backdrop-in 0.15s ease both;
+    }
+    .prompt-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px;
+      width: 100%; max-width: 360px;
+      box-shadow: var(--shadow-lg);
+      animation: modal-in 0.2s cubic-bezier(0.25, 1, 0.5, 1) both;
+    }
+    .prompt-box h4 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+    .prompt-input {
+      /* Extends .form-input — adds bottom margin for modal layout */
+      width: 100%; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: var(--radius-md);
+      padding: 8px 12px; color: var(--text); font-size: 14px;
+      margin-bottom: 16px; transition: border-color var(--duration-fast);
+    }
+    .prompt-input:focus { outline: none; border-color: var(--accent); }
+    .prompt-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* ══════════════════════════════════════════════════════════════
+       DESIGN SYSTEM COMPONENTS
+       ══════════════════════════════════════════════════════════════ */
+
+    /* ── Button system ────────────────────────────────────────────── */
+    /*
+     * Usage:
+     *   <button class="btn btn-primary">Save</button>
+     *   <button class="btn btn-secondary">Cancel</button>
+     *   <button class="btn btn-ghost">← Back</button>
+     *   Sizes: btn-sm (default), btn-md, btn-lg
+     */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: var(--radius-md); font-size: 13px; font-weight: 500;
+      padding: 6px 14px; border: 1px solid transparent; cursor: pointer;
+      transition: background var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast);
+      white-space: nowrap; text-decoration: none;
+    }
+    .btn-sm  { font-size: 12px; padding: 4px 10px; }
+    .btn-md  { font-size: 13px; padding: 7px 16px; }
+    .btn-lg  { font-size: 14px; padding: 9px 20px; }
+    .btn-full { width: 100%; }
+    .btn-primary  { background: var(--accent); color: #fff; }
+    .btn-primary:hover  { background: var(--accent-hover); }
+    .btn-secondary { background: var(--surface2); color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { background: var(--border); }
+    .btn-ghost { background: transparent; color: var(--muted); }
+    .btn-ghost:hover { color: var(--text); background: var(--surface2); }
+    .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* ── Badge system ─────────────────────────────────────────────── */
+    /*
+     * Usage:
+     *   <span class="badge badge-accent">Smart</span>
+     *   <span class="badge badge-muted">Manual</span>
+     *   <span class="badge badge-error">DUP</span>
+     */
+    .badge {
+      font-size: 9px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 1px; padding: 2px 6px; border-radius: var(--radius-sm);
+      display: inline-block; white-space: nowrap;
+    }
+    .badge-accent { background: var(--accent-subtle); color: var(--link); }
+    .badge-muted  { background: rgba(255,255,255,0.06); color: var(--muted); }
+    .badge-error  { background: color-mix(in srgb, var(--error) 85%, transparent); color: #fff; letter-spacing: 0.5px; }
+
+    /* ── Form input ───────────────────────────────────────────────── */
+    /*
+     * Usage:
+     *   <input class="form-input" type="text" />
+     *   <textarea class="form-input" rows="3"></textarea>
+     * Note: For pill-shaped search bars, use .search-bar instead.
+     */
+    .form-input {
+      width: 100%; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: var(--radius-md);
+      padding: 8px 12px; color: var(--text); font-size: 14px;
+      transition: border-color var(--duration-fast);
+    }
+    .form-input:focus { outline: none; border-color: var(--accent); }
+
+    /* ── Icon button ──────────────────────────────────────────────── */
+    /*
+     * Usage: <button class="icon-btn" aria-label="Close">✕</button>
+     * Variants: icon-btn-overlay (for dark image overlays)
+     */
+    .icon-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--surface2); color: var(--text); cursor: pointer;
+      transition: background var(--duration-fast);
+      border: none;
+    }
+    .icon-btn:hover { background: var(--border); }
+    .icon-btn-overlay {
+      background: rgba(0,0,0,0.55);
+      color: #fff;
+    }
+    .icon-btn-overlay:hover { background: rgba(0,0,0,0.8); }
+    .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* ── Button press feedback ───────────────────────────────────────── */
+    .btn:active        { transform: scale(0.96); transition: transform 80ms !important; }
+    .tab-btn:active    { transform: scale(0.94); transition: transform 80ms !important; }
+    .icon-btn:active   { transform: scale(0.90); transition: transform 80ms !important; }
+
+    /* ── Tab view crossfade ───────────────────────────────────────────── */
+    [id^="view-"] { transition: opacity 150ms; }
+
+    /* ── Stats bar entrance + count-up shimmer ───────────────────────── */
+    @keyframes stat-enter {
+      from { opacity: 0; transform: translateY(5px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .stat-item { animation: stat-enter 180ms ease both; }
+    .stat-item:nth-child(1) { animation-delay:   0ms; }
+    .stat-item:nth-child(2) { animation-delay:  40ms; }
+    .stat-item:nth-child(3) { animation-delay:  80ms; }
+    .stat-item:nth-child(4) { animation-delay: 120ms; }
+    .stat-item:nth-child(5) { animation-delay: 160ms; }
+    .stat-item:nth-child(6) { animation-delay: 200ms; }
+
+    /* ── Reduced motion ───────────────────────────────────────────── */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══ Navigation ═══════════════════════════════════════════════════════════ -->
+<nav class="nav sticky top-0 z-40">
+  <div class="nav-inner max-w-screen-2xl mx-auto px-4 py-3 flex items-center gap-4">
+    <!-- Logo -->
+    <div class="flex items-center gap-2 shrink-0">
+      <svg class="w-7 h-7 text-[var(--accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+      </svg>
+      <span class="logo-word hidden sm:block">Photo<em>AI</em></span>
+    </div>
+
+    <!-- Search -->
+    <div class="nav-search flex-1 max-w-xl">
+      <div class="relative">
+        <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]"
+             fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+        </svg>
+        <input id="searchInput" type="text" placeholder="Search photos… (e.g. 'sunset beach', 'family dinner')"
+          class="search-bar w-full pl-10 pr-4 py-2 text-sm" autocomplete="off" />
+        <div id="searchSpinner" class="absolute right-3 top-1/2 -translate-y-1/2 hidden">
+          <div class="spinner" style="width:18px;height:18px;border-width:2px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="nav-tabs flex gap-1 shrink-0" role="tablist" aria-label="Main navigation">
+      <button class="tab-btn active" onclick="switchTab('gallery')" id="tab-gallery" role="tab" aria-selected="true" aria-controls="view-gallery">Gallery</button>
+      <button class="tab-btn" onclick="switchTab('people')" id="tab-people" role="tab" aria-selected="false" aria-controls="view-people">People</button>
+      <button class="tab-btn" onclick="switchTab('albums')" id="tab-albums" role="tab" aria-selected="false" aria-controls="view-albums">Albums</button>
+      <button class="tab-btn" onclick="switchTab('timeline')" id="tab-timeline" role="tab" aria-selected="false" aria-controls="view-timeline">Timeline</button>
+      <button class="tab-btn" onclick="switchTab('map')" id="tab-map" role="tab" aria-selected="false" aria-controls="view-map">Map</button>
+    </div>
+
+    <!-- Settings -->
+    <button onclick="toggleSettings()" aria-label="Settings" aria-expanded="false" id="settingsToggle" class="nav-settings shrink-0 p-2 rounded-lg hover:bg-[var(--surface2)] transition-colors">
+      <svg class="w-5 h-5 text-[var(--muted)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- Index progress bar (hidden by default) -->
+  <div id="indexProgressBar" class="hidden px-4 pb-2">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+    <p class="text-xs text-[var(--muted)] mt-1" id="progressLabel">Indexing…</p>
+  </div>
+</nav>
+
+<!-- ═══ Main Content ══════════════════════════════════════════════════════════ -->
+<main class="max-w-screen-2xl mx-auto px-2 py-4">
+
+  <!-- Stats bar -->
+  <div id="statsBar" class="flex flex-wrap mb-4"></div>
+
+  <!-- ── Gallery Tab ─────────────────────────────────────────────────────── -->
+  <div id="view-gallery" role="tabpanel" aria-labelledby="tab-gallery">
+    <!-- Sort + filter bar -->
+    <div class="flex items-center gap-3 px-2 mb-3">
+      <select id="sortSelect" aria-label="Sort by" onchange="gallery.setSort(this.value)"
+        class="bg-[var(--surface2)] border border-[var(--border)] text-[var(--text)] text-xs rounded-lg px-3 py-1.5">
+        <option value="taken_at">Date taken</option>
+        <option value="indexed_at">Date added</option>
+        <option value="filename">Filename</option>
+      </select>
+      <label class="flex items-center gap-2 text-xs text-[var(--muted)] cursor-pointer">
+        <input type="checkbox" id="showDuplicates" onchange="gallery.toggleDuplicates(this.checked)"
+          class="rounded" />
+        Show duplicates
+      </label>
+      <label class="flex items-center gap-2 text-xs text-[var(--muted)] cursor-pointer">
+        <input type="checkbox" id="captionedOnly" onchange="gallery.toggleCaptionedOnly(this.checked)"
+          class="rounded" />
+        Captioned only
+      </label>
+      <span id="photoCount" class="text-xs text-[var(--muted)] ml-auto"></span>
+    </div>
+
+    <div id="galleryGrid" class="masonry"></div>
+    <div id="galleryLoader" class="flex justify-center py-12 hidden">
+      <div class="spinner"></div>
+    </div>
+    <div id="galleryEnd" class="text-center py-8 text-xs text-[var(--muted)] hidden">All photos loaded</div>
+  </div>
+
+  <!-- ── People Tab ──────────────────────────────────────────────────────── -->
+  <div id="view-people" class="hidden" role="tabpanel" aria-labelledby="tab-people">
+    <h2 class="text-lg font-semibold mb-4 px-2">People</h2>
+    <div id="peopleGrid" class="grid gap-6 px-2"
+      style="grid-template-columns: repeat(auto-fill, minmax(120px, 1fr))"></div>
+    <div id="personDetail" class="hidden mt-6">
+      <div class="flex items-center gap-3 mb-4">
+        <button onclick="closePerson()" aria-label="Back to people list" class="btn btn-ghost btn-sm">
+          ← Back
+        </button>
+        <h3 id="personName" class="text-lg font-semibold"></h3>
+        <button onclick="renamePerson()" class="text-xs text-[var(--link)] hover:text-[var(--accent)]">Rename</button>
+      </div>
+      <div id="personPhotos" class="masonry"></div>
+      <div id="personLoadMore" class="hidden flex justify-center py-6">
+        <button onclick="loadMorePerson()" class="btn btn-secondary btn-md">
+          Load more photos
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Albums Tab ──────────────────────────────────────────────────────── -->
+  <div id="view-albums" class="hidden" role="tabpanel" aria-labelledby="tab-albums">
+    <div class="flex items-center justify-between px-2 mb-4">
+      <h2 class="text-lg font-semibold">Albums</h2>
+      <div class="flex gap-2">
+        <button onclick="rebuildSmartAlbums()" class="btn btn-secondary btn-sm">
+          Rebuild Smart Albums
+        </button>
+        <button onclick="createAlbum()" class="btn btn-primary btn-sm">
+          + New Album
+        </button>
+      </div>
+    </div>
+    <div id="albumsGrid" class="grid gap-4 px-2"
+      style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr))"></div>
+    <div id="albumDetail" class="hidden mt-6">
+      <button onclick="closeAlbum()" aria-label="Back to albums list" class="btn btn-ghost btn-sm mb-4">
+        ← Back
+      </button>
+      <h3 id="albumTitle" class="text-lg font-semibold mb-4 px-2"></h3>
+      <div id="albumPhotos" class="masonry"></div>
+      <div id="albumLoadMore" class="hidden flex justify-center py-6">
+        <button onclick="loadMoreAlbum()" class="btn btn-secondary btn-md">
+          Load more photos
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Timeline Tab ────────────────────────────────────────────────────── -->
+  <div id="view-timeline" class="hidden px-2" role="tabpanel" aria-labelledby="tab-timeline">
+    <div id="timelineContent"></div>
+    <div id="timelineLoader" class="flex justify-center py-12">
+      <div class="spinner"></div>
+    </div>
+  </div>
+
+  <!-- ── Map Tab ─────────────────────────────────────────────────────── -->
+  <div id="view-map" class="hidden px-2" role="tabpanel" aria-labelledby="tab-map">
+    <div id="map"></div>
+    <p class="text-xs text-[var(--muted)] mt-2">Photos with GPS coordinates — click a marker to view.</p>
+  </div>
+
+</main>
+
+<!-- ═══ Settings Panel ════════════════════════════════════════════════════════ -->
+<div id="settingsPanel" class="hidden fixed inset-y-0 right-0 w-80 z-[2100] shadow-2xl"
+  role="dialog" aria-label="Settings" aria-modal="true"
+  style="background: var(--surface); border-left: 1px solid var(--border)">
+  <div class="p-5">
+    <div class="flex items-center justify-between mb-6">
+      <h3 class="font-semibold">Settings</h3>
+      <button onclick="toggleSettings()" aria-label="Close settings" class="icon-btn" style="width:32px;height:32px;font-size:14px">✕</button>
+    </div>
+
+    <!-- Index photos -->
+    <div class="mb-6">
+      <h4 class="text-sm font-medium text-[var(--muted)] mb-3">Index Photos</h4>
+      <label for="photosDir" class="sr-only">Photos directory path</label>
+      <input id="photosDir" type="text" placeholder="/path/to/photos"
+        class="search-bar w-full px-3 py-2 text-sm rounded-lg mb-2" />
+      <div class="flex gap-2">
+        <button onclick="startIndexing(false)" class="btn btn-primary btn-md flex-1">
+          Index New
+        </button>
+        <button onclick="startIndexing(true)" class="btn btn-secondary btn-md flex-1">
+          Re-index All
+        </button>
+      </div>
+    </div>
+
+    <!-- Duplicates -->
+    <div class="mb-6">
+      <h4 class="text-sm font-medium text-[var(--muted)] mb-3">Duplicates</h4>
+      <button onclick="switchTab('gallery'); gallery.showDuplicatesView()"
+        class="btn btn-secondary btn-md btn-full">
+        View Duplicates
+      </button>
+    </div>
+
+    <!-- Stats -->
+    <div id="settingsStats" class="text-xs text-[var(--muted)] space-y-1"></div>
+  </div>
+</div>
+
+<!-- ═══ Photo Modal ═══════════════════════════════════════════════════════════ -->
+<div id="photoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalFilename" onclick="closeModal(event)">
+  <div class="modal-content" onclick="event.stopPropagation()">
+
+    <!-- Left: full image -->
+    <div class="relative flex items-center justify-center bg-black rounded-l-xl min-h-64">
+      <img id="modalImg" src="" alt="" class="max-w-full max-h-[80vh] object-contain rounded-l-xl" />
+      <button id="modalClose" onclick="closeModal()" aria-label="Close photo"
+        class="icon-btn icon-btn-overlay absolute top-3 right-3 text-lg" style="width:44px;height:44px">
+        ✕
+      </button>
+      <!-- Prev / Next -->
+      <button id="modalPrev" onclick="navigateModal(-1)" aria-label="Previous photo"
+        class="icon-btn icon-btn-overlay absolute left-3 top-1/2 -translate-y-1/2 text-xl">
+        ‹
+      </button>
+      <button id="modalNext" onclick="navigateModal(1)" aria-label="Next photo"
+        class="icon-btn icon-btn-overlay absolute right-3 top-1/2 -translate-y-1/2 text-xl">
+        ›
+      </button>
+    </div>
+
+    <!-- Right: info panel -->
+    <div class="p-5 overflow-y-auto" style="border-left: 1px solid var(--border)">
+      <h3 id="modalFilename" class="font-semibold text-sm mb-3 break-all"></h3>
+
+      <!-- Caption -->
+      <p id="modalCaption" class="text-sm italic mb-4 leading-relaxed"></p>
+
+      <!-- EXIF info -->
+      <div class="space-y-1.5 text-xs text-[var(--muted)] mb-5" id="modalExif"></div>
+
+      <!-- Similar photos -->
+      <div>
+        <p class="text-xs font-medium text-[var(--muted)] mb-2">Similar Photos</p>
+        <div id="modalSimilar" class="grid grid-cols-3 gap-1.5"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══ ARIA live region for toasts ══════════════════════════════════════════ -->
+<div id="toastRegion" aria-live="polite" aria-atomic="true" class="sr-only"></div>
+
+<!-- ═══ Prompt Modal ═════════════════════════════════════════════════════════ -->
+<div id="promptModal" class="prompt-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
+  <div class="prompt-box">
+    <h4 id="promptTitle"></h4>
+    <input id="promptInput" class="prompt-input" type="text" autocomplete="off" />
+    <div class="prompt-actions">
+      <button id="promptCancel" class="tab-btn">Cancel</button>
+      <button id="promptConfirm" class="tab-btn active">OK</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Scripts ═══════════════════════════════════════════════════════════════ -->
+<script>
+// ── Utility ────────────────────────────────────────────────────────────────
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  if (!r.ok) throw new Error(`API ${path}: ${r.status}`);
+  return r.json();
+}
+
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  el.style.borderColor = type === 'error' ? 'var(--error)' : type === 'success' ? 'var(--success)' : 'var(--accent)';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  // Announce to screen readers via live region
+  const region = document.getElementById('toastRegion');
+  if (region) { region.textContent = ''; requestAnimationFrame(() => region.textContent = msg); }
+  setTimeout(() => el.remove(), 3500);
+}
+
+// Accessible replacement for window.prompt()
+function showPrompt(title, placeholder = '', defaultValue = '') {
+  return new Promise(resolve => {
+    const modal = document.getElementById('promptModal');
+    document.getElementById('promptTitle').textContent = title;
+    const input = document.getElementById('promptInput');
+    input.placeholder = placeholder;
+    input.value = defaultValue;
+    modal.classList.remove('hidden');
+    setTimeout(() => input.focus(), 50);
+
+    function close(value) {
+      modal.classList.add('hidden');
+      confirmBtn.removeEventListener('click', onConfirm);
+      cancelBtn.removeEventListener('click', onCancel);
+      input.removeEventListener('keydown', onKey);
+      resolve(value);
+    }
+    const confirmBtn = document.getElementById('promptConfirm');
+    const cancelBtn  = document.getElementById('promptCancel');
+    function onConfirm() { close(input.value.trim() || null); }
+    function onCancel()  { close(null); }
+    function onKey(e) {
+      if (e.key === 'Enter')  { e.preventDefault(); close(input.value.trim() || null); }
+      if (e.key === 'Escape') { e.preventDefault(); close(null); }
+    }
+    confirmBtn.addEventListener('click', onConfirm);
+    cancelBtn.addEventListener('click', onCancel);
+    input.addEventListener('keydown', onKey);
+  });
+}
+
+// Animate a number from 0 to target with ease-out-quad
+function countUp(el, target, duration = 480) {
+  if (target === 0) { el.textContent = '0'; return; }
+  const startTime = performance.now();
+  const step = (now) => {
+    const p = Math.min((now - startTime) / duration, 1);
+    const eased = 1 - (1 - p) * (1 - p); // ease-out-quad
+    el.textContent = Math.round(eased * target).toLocaleString();
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function lazyImg(src, alt = '', cls = '') {
+  const img = document.createElement('img');
+  img.alt = alt;
+  img.className = 'lazy ' + cls;
+  img.dataset.src = src;
+  return img;
+}
+
+// IntersectionObserver for lazy loading
+const lazyObserver = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      const img = e.target;
+      if (img.dataset.src) {
+        img.src = img.dataset.src;
+        img.onload = () => img.classList.add('loaded');
+        img.onerror = () => img.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>';
+        delete img.dataset.src;
+        lazyObserver.unobserve(img);
+      }
+    }
+  });
+}, { rootMargin: '200px' });
+
+function observe(img) {
+  lazyObserver.observe(img);
+  return img;
+}
+
+function fmtDate(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  return isNaN(d) ? s : d.toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' });
+}
+
+function fmtSize(bytes) {
+  if (!bytes) return '';
+  if (bytes > 1e6) return (bytes/1e6).toFixed(1) + ' MB';
+  return Math.round(bytes/1024) + ' KB';
+}
+
+// ── Tab Management ─────────────────────────────────────────────────────────
+
+let currentTab = 'gallery';
+
+function switchTab(tab) {
+  if (tab === currentTab) return;
+
+  const outEl = document.getElementById('view-' + currentTab);
+  const inEl  = document.getElementById('view-' + tab);
+
+  // Swap button state immediately
+  document.querySelectorAll('.tab-btn').forEach(el => {
+    el.classList.remove('active');
+    el.setAttribute('aria-selected', 'false');
+  });
+  const btn = document.getElementById('tab-' + tab);
+  if (btn) { btn.classList.add('active'); btn.setAttribute('aria-selected', 'true'); }
+  currentTab = tab;
+
+  function loadTabData() {
+    if (tab === 'people'   && !peopleLoaded)   loadPeople();
+    if (tab === 'albums'   && !albumsLoaded)   loadAlbums();
+    if (tab === 'timeline' && !timelineLoaded) loadTimeline();
+    if (tab === 'map'      && !mapLoaded)      loadMap();
+  }
+
+  if (!outEl || outEl.classList.contains('hidden')) {
+    // No current view — show directly
+    document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
+    inEl.classList.remove('hidden');
+    loadTabData();
+    return;
+  }
+
+  // Fade out (80ms), then swap and fade in (150ms)
+  outEl.style.opacity = '0';
+  outEl.style.pointerEvents = 'none';
+  setTimeout(() => {
+    outEl.classList.add('hidden');
+    outEl.style.opacity = '';
+    outEl.style.pointerEvents = '';
+
+    inEl.style.opacity = '0';
+    inEl.classList.remove('hidden');
+    // Force reflow so transition fires
+    void inEl.offsetWidth;
+    inEl.style.opacity = '';
+
+    loadTabData();
+  }, 80);
+}
+
+// ── Stats ──────────────────────────────────────────────────────────────────
+
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    const bar = document.getElementById('statsBar');
+    const items = [
+      [s.total_photos,      'Photos'],
+      [s.indexed_photos,    'Indexed'],
+      [s.total_people,      'People'],
+      [s.total_albums,      'Albums'],
+      [s.photos_with_gps,   'With GPS'],
+      [s.duplicates_found,  'Duplicates'],
+    ];
+    bar.innerHTML = items.map(([n, label]) =>
+      `<div class="stat-item"><span class="stat-num" data-target="${n}">0</span><span class="stat-label">${label}</span></div>`
+    ).join('');
+
+    // Count-up animation staggered per stat
+    bar.querySelectorAll('.stat-num').forEach((el, i) => {
+      const target = parseInt(el.dataset.target, 10);
+      setTimeout(() => countUp(el, target, 480), i * 50);
+    });
+
+    // Settings panel stats
+    document.getElementById('settingsStats').innerHTML = `
+      <p>DB: ${s.db_size_mb} MB &nbsp;|&nbsp; Index: ${s.index_size_mb} MB</p>
+      <p>${s.photos_with_captions} photos captioned</p>
+    `;
+  } catch(e) {
+    console.warn('Stats failed:', e);
+  }
+}
+
+// ── Gallery ────────────────────────────────────────────────────────────────
+
+const gallery = (() => {
+  let offset = 0, total = 0, loading = false, exhausted = false;
+  const LIMIT = 60;
+  let sort = 'taken_at', showDups = false, captionedOnly = false;
+
+  const grid = document.getElementById('galleryGrid');
+  const loader = document.getElementById('galleryLoader');
+  const end = document.getElementById('galleryEnd');
+
+  // Infinite scroll sentinel
+  const sentinel = document.createElement('div');
+  sentinel.style.height = '10px';
+  document.getElementById('view-gallery').appendChild(sentinel);
+  new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting && !loading && !exhausted) loadMore();
+  }, { rootMargin: '400px' }).observe(sentinel);
+
+  async function loadMore() {
+    if (loading || exhausted) return;
+    loading = true;
+    loader.classList.remove('hidden');
+
+    try {
+      const data = await api(
+        `/api/photos?offset=${offset}&limit=${LIMIT}&order=${sort}&show_duplicates=${showDups}&captioned_only=${captionedOnly}`
+      );
+      total = data.total;
+      document.getElementById('photoCount').textContent = total + ' photos';
+
+      if (offset === 0) grid.innerHTML = '';
+
+      data.photos.forEach(p => {
+        const item = createPhotoCard(p);
+        grid.appendChild(item);
+      });
+
+      offset += data.photos.length;
+      if (offset >= total) {
+        exhausted = true;
+        end.classList.remove('hidden');
+      }
+    } catch (e) {
+      toast('Failed to load photos: ' + e.message, 'error');
+    } finally {
+      loading = false;
+      loader.classList.add('hidden');
+    }
+  }
+
+  function reset() {
+    offset = 0; total = 0; loading = false; exhausted = false;
+    _cardStagger = 0;
+    grid.innerHTML = '';
+    end.classList.add('hidden');
+    loadMore();
+  }
+
+  return {
+    init: () => loadMore(),
+    setSort: (s) => { sort = s; reset(); },
+    toggleDuplicates: (v) => { showDups = v; reset(); },
+    toggleCaptionedOnly: (v) => { captionedOnly = v; reset(); },
+    showDuplicatesView: () => {
+      document.getElementById('showDuplicates').checked = true;
+      showDups = true;
+      reset();
+    },
+  };
+})();
+
+// All photos in current view (for modal navigation)
+let currentPhotos = [];
+let currentModalIndex = -1;
+let _cardStagger = 0;   // stagger counter, reset per batch
+let _navSeq = 0;        // navigation sequence, prevents stale fade-ins
+let _lastFocused = null; // element to restore focus to after modal closes
+
+function createPhotoCard(photo) {
+  const div = document.createElement('div');
+  div.className = 'masonry-item';
+  div.dataset.id = photo.id;
+  div.setAttribute('role', 'button');
+  div.setAttribute('tabindex', '0');
+  div.setAttribute('aria-label', photo.caption || photo.filename || 'Photo');
+
+  const img = observe(lazyImg(photo.thumbnail_url, photo.filename));
+  div.appendChild(img);
+
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  if (photo.caption) {
+    const cap = document.createElement('span');
+    cap.className = 'caption';
+    cap.textContent = photo.caption;
+    overlay.appendChild(cap);
+  }
+  div.appendChild(overlay);
+
+  if (photo.is_duplicate) {
+    const badge = document.createElement('span');
+    badge.className = 'dup-badge';
+    badge.setAttribute('aria-label', 'Duplicate');
+    badge.textContent = 'DUP';
+    div.appendChild(badge);
+  }
+
+  div.style.animationDelay = `${Math.min(_cardStagger++ * 22, 440)}ms`;
+  div.onclick = () => openModal(photo.id);
+  div.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openModal(photo.id); } };
+  currentPhotos.push(photo);
+  return div;
+}
+
+// ── Photo Modal ────────────────────────────────────────────────────────────
+
+let modalPhotoId = null;
+
+async function openModal(photoId, _isnav = false) {
+  modalPhotoId = photoId;
+  currentModalIndex = currentPhotos.findIndex(p => p.id === photoId);
+
+  if (!_isnav) _lastFocused = document.activeElement;
+  document.getElementById('photoModal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  // Move focus into modal
+  setTimeout(() => document.getElementById('modalClose')?.focus(), 50);
+
+  try {
+    const p = await api(`/api/photos/${photoId}`);
+    const modalImg = document.getElementById('modalImg');
+    if (!_isnav) {
+      // clear any inline opacity left from a previous navigation cross-fade
+      modalImg.style.transition = '';
+      modalImg.style.opacity = '';
+    }
+    modalImg.src = p.full_url;
+    if (_isnav) {
+      // fade in as soon as src is set, before similar photos finish loading
+      modalImg.style.transition = 'opacity 0.25s ease';
+      modalImg.style.opacity = '1';
+    }
+    document.getElementById('modalFilename').textContent = p.filename;
+    document.getElementById('modalCaption').textContent = p.caption || '';
+
+    // EXIF
+    const exifEl = document.getElementById('modalExif');
+    const exifItems = [
+      p.taken_at ? ['📅', 'Date', fmtDate(p.taken_at)] : null,
+      p.camera   ? ['📷', 'Camera', p.camera] : null,
+      p.width && p.height ? ['📐', 'Size', `${p.width} × ${p.height}`] : null,
+      p.file_size ? ['💾', 'File size', fmtSize(p.file_size)] : null,
+      p.lat && p.lon ? ['📍', 'GPS', `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`] : null,
+      p.format ? ['🖼️', 'Format', p.format] : null,
+    ].filter(Boolean);
+
+    exifEl.innerHTML = exifItems.map(([ic, k, v]) =>
+      `<div class="flex gap-2"><span aria-hidden="true">${ic}</span><span class="text-[var(--muted)]">${k}:</span><span>${v}</span></div>`
+    ).join('');
+
+    // Similar photos
+    const similar = await api(`/api/photos/${photoId}/similar`);
+    const simEl = document.getElementById('modalSimilar');
+    simEl.innerHTML = '';
+    similar.photos.slice(0, 9).forEach(sp => {
+      const img = observe(lazyImg(sp.thumbnail_url, sp.filename,
+        'w-full aspect-square object-cover rounded cursor-pointer hover:opacity-80 transition-opacity'));
+      img.onclick = () => openModal(sp.id);
+      simEl.appendChild(img);
+    });
+
+  } catch (e) {
+    toast('Failed to load photo: ' + e.message, 'error');
+  }
+}
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('photoModal')) return;
+  _closeModal();
+}
+function _closeModal() {
+  const modal = document.getElementById('photoModal');
+  const content = modal.querySelector('.modal-content');
+  modal.style.animation = 'backdrop-out 0.18s ease forwards';
+  content.style.animation = 'modal-out 0.18s ease forwards';
+  setTimeout(() => {
+    modal.classList.add('hidden');
+    modal.style.animation = '';
+    content.style.animation = '';
+    document.body.style.overflow = '';
+    document.getElementById('modalImg').src = '';
+    // Restore focus to the element that opened the modal
+    if (_lastFocused && _lastFocused.focus) _lastFocused.focus();
+    _lastFocused = null;
+  }, 160);
+}
+
+function navigateModal(dir) {
+  const newIndex = currentModalIndex + dir;
+  if (newIndex < 0 || newIndex >= currentPhotos.length) return;
+  currentModalIndex = newIndex;
+  ++_navSeq;
+  const img = document.getElementById('modalImg');
+  img.style.transition = 'opacity 0.12s ease';
+  img.style.opacity = '0';
+  openModal(currentPhotos[currentModalIndex].id, true);
+}
+
+document.addEventListener('keydown', e => {
+  const settings = document.getElementById('settingsPanel');
+  // Close settings on Escape
+  if (!settings.classList.contains('hidden') && e.key === 'Escape') {
+    toggleSettings(); return;
+  }
+
+  const modal = document.getElementById('photoModal');
+  if (modal.classList.contains('hidden')) return;
+
+  if (e.key === 'Escape') { _closeModal(); return; }
+  if (e.key === 'ArrowRight') { navigateModal(1); return; }
+  if (e.key === 'ArrowLeft')  { navigateModal(-1); return; }
+
+  // Focus trap within modal
+  if (e.key === 'Tab') {
+    const focusable = Array.from(
+      modal.querySelectorAll('button:not([disabled]), [tabindex="0"], input, a[href]')
+    );
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+    } else {
+      if (document.activeElement === last)  { e.preventDefault(); first.focus(); }
+    }
+  }
+});
+
+// Swipe gesture for tablet photo navigation
+;(function () {
+  let _swipeX = null, _swipeY = null;
+  const modal = document.getElementById('photoModal');
+  modal.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    _swipeX = e.touches[0].clientX;
+    _swipeY = e.touches[0].clientY;
+  }, { passive: true });
+  modal.addEventListener('touchend', e => {
+    if (_swipeX === null) return;
+    const dx = e.changedTouches[0].clientX - _swipeX;
+    const dy = e.changedTouches[0].clientY - _swipeY;
+    _swipeX = _swipeY = null;
+    // Only horizontal swipes (not scrolling down the info panel)
+    if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return;
+    navigateModal(dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
+
+// ── Search ─────────────────────────────────────────────────────────────────
+
+let searchTimer = null;
+const searchInput = document.getElementById('searchInput');
+const searchSpinner = document.getElementById('searchSpinner');
+
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = searchInput.value.trim();
+  if (!q) {
+    switchTab('gallery');
+    return;
+  }
+  searchTimer = setTimeout(() => runSearch(q), 400);
+});
+
+async function runSearch(query) {
+  searchSpinner.classList.remove('hidden');
+  const grid = document.getElementById('galleryGrid');
+  document.getElementById('view-gallery').classList.remove('hidden');
+  document.querySelectorAll('[id^="view-"]').forEach(el => {
+    if (el.id !== 'view-gallery') el.classList.add('hidden');
+  });
+
+  try {
+    const result = await api('/api/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, limit: 100 }),
+    });
+
+    grid.innerHTML = '';
+    currentPhotos = [];
+    _cardStagger = 0;
+
+    if (result.photos.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.innerHTML = `
+        <svg width="64" height="64" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25"
+            d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/>
+        </svg>
+        <p class="empty-label">No results for &ldquo;${query}&rdquo;</p>
+        <p class="empty-hint">CLIP understands concepts, not just keywords &mdash; try broader terms like &ldquo;sunset&rdquo; or &ldquo;people laughing&rdquo;</p>`;
+      grid.appendChild(empty);
+    } else {
+      document.getElementById('photoCount').textContent =
+        `${result.total} results · ${result.search_ms}ms`;
+      result.photos.forEach(p => grid.appendChild(createPhotoCard(p)));
+    }
+  } catch (e) {
+    toast('Search failed: ' + e.message, 'error');
+  } finally {
+    searchSpinner.classList.add('hidden');
+  }
+}
+
+// ── People ─────────────────────────────────────────────────────────────────
+
+let peopleLoaded = false;
+let currentPersonId = null;
+
+async function loadPeople() {
+  peopleLoaded = true;
+  const grid = document.getElementById('peopleGrid');
+  grid.innerHTML = '<div class="spinner mx-auto"></div>';
+
+  try {
+    const people = await api('/api/people');
+    grid.innerHTML = '';
+
+    if (!people.length) {
+      grid.innerHTML = '<p class="text-[var(--muted)] col-span-full text-sm">No faces detected yet. Run indexing with face detection enabled.</p>';
+      return;
+    }
+
+    people.forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'flex flex-col items-center gap-2 cursor-pointer';
+      div.setAttribute('role', 'button');
+      div.setAttribute('tabindex', '0');
+      div.setAttribute('aria-label', `${p.name || 'Person ' + (p.id + 1)}, ${p.count} photos`);
+      div.onclick = () => openPerson(p.id, p.name);
+      div.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPerson(p.id, p.name); } };
+
+      const avatar = document.createElement('div');
+      avatar.className = 'w-24 h-24 rounded-full bg-[var(--surface2)] flex items-center justify-center overflow-hidden border-2 border-[var(--border)] hover:border-[var(--accent)] transition-colors';
+
+      if (p.cover_face_url) {
+        const img = observe(lazyImg(p.cover_face_url, p.name || 'Person',
+          'w-full h-full object-cover'));
+        avatar.appendChild(img);
+      } else {
+        avatar.innerHTML = `<svg class="w-12 h-12 text-[var(--muted)]" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>`;
+      }
+
+      div.appendChild(avatar);
+      const label = document.createElement('p');
+      label.className = 'text-xs text-center text-[var(--text)]';
+      label.textContent = p.name || `Person ${p.id + 1}`;
+      const count = document.createElement('p');
+      count.className = 'text-xs text-[var(--muted)]';
+      count.textContent = p.count + ' photos';
+      div.appendChild(label);
+      div.appendChild(count);
+      grid.appendChild(div);
+    });
+  } catch (e) {
+    toast('Failed to load people: ' + e.message, 'error');
+  }
+}
+
+async function openPerson(personId, name) {
+  currentPersonId = personId;
+  document.getElementById('peopleGrid').classList.add('hidden');
+  const detail = document.getElementById('personDetail');
+  detail.classList.remove('hidden');
+  document.getElementById('personName').textContent = name || `Person ${personId + 1}`;
+
+  const el = document.getElementById('personLoadMore');
+  el.dataset.personId = personId;
+  el.dataset.offset = 0;
+
+  try {
+    const data = await api(`/api/people/${personId}?limit=100&offset=0`);
+    const grid = document.getElementById('personPhotos');
+    grid.innerHTML = '';
+    currentPhotos = data.photos;
+    data.photos.forEach(p => grid.appendChild(createPhotoCard(p)));
+    el.dataset.offset = data.photos.length;
+    el.dataset.total = data.count;
+    el.classList.toggle('hidden', data.count <= data.photos.length);
+  } catch (e) {
+    toast('Failed to load person photos', 'error');
+  }
+}
+
+async function loadMorePerson() {
+  const el = document.getElementById('personLoadMore');
+  const personId = el.dataset.personId;
+  const offset = parseInt(el.dataset.offset);
+  try {
+    const data = await api(`/api/people/${personId}?limit=100&offset=${offset}`);
+    const grid = document.getElementById('personPhotos');
+    data.photos.forEach(p => { grid.appendChild(createPhotoCard(p)); currentPhotos.push(p); });
+    const newOffset = offset + data.photos.length;
+    el.dataset.offset = newOffset;
+    el.classList.toggle('hidden', newOffset >= parseInt(el.dataset.total));
+  } catch (e) {
+    toast('Failed to load more photos', 'error');
+  }
+}
+
+function closePerson() {
+  document.getElementById('peopleGrid').classList.remove('hidden');
+  document.getElementById('personDetail').classList.add('hidden');
+  currentPersonId = null;
+}
+
+async function renamePerson() {
+  if (!currentPersonId) return;
+  const name = await showPrompt('Rename person', 'Enter a name…');
+  if (!name) return;
+  try {
+    await api(`/api/people/${currentPersonId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    });
+    document.getElementById('personName').textContent = name;
+    toast('Name saved!', 'success');
+  } catch (e) {
+    toast('Failed to rename', 'error');
+  }
+}
+
+// ── Albums ─────────────────────────────────────────────────────────────────
+
+let albumsLoaded = false;
+
+async function loadAlbums() {
+  albumsLoaded = true;
+  const grid = document.getElementById('albumsGrid');
+  grid.innerHTML = '<div class="spinner mx-auto col-span-full"></div>';
+
+  try {
+    const albums = await api('/api/albums');
+    grid.innerHTML = '';
+
+    if (!albums.length) {
+      grid.innerHTML = '<p class="text-[var(--muted)] col-span-full text-sm">No albums yet. Create one or rebuild smart albums.</p>';
+    }
+
+    albums.forEach(a => {
+      const div = document.createElement('div');
+      div.className = 'cursor-pointer group rounded-xl overflow-hidden bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] transition-colors';
+      div.setAttribute('role', 'button');
+      div.setAttribute('tabindex', '0');
+      div.setAttribute('aria-label', `${a.name}, ${a.album_type} album, ${a.count} photos`);
+      div.onclick = () => openAlbum(a.id, a.name);
+      div.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlbum(a.id, a.name); } };
+
+      const cover = document.createElement('div');
+      cover.className = 'aspect-square bg-[var(--surface2)] overflow-hidden';
+      if (a.cover_url) {
+        const img = observe(lazyImg(a.cover_url, a.name,
+          'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'));
+        cover.appendChild(img);
+      } else {
+        cover.innerHTML = `<div class="w-full h-full flex items-center justify-center">
+          <svg class="w-12 h-12 text-[var(--muted)]" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+              d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14" /></svg></div>`;
+      }
+
+      const info = document.createElement('div');
+      info.className = 'p-3';
+      info.innerHTML = `<p class="text-sm font-medium truncate">${a.name}</p>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+          <span class="album-badge ${a.album_type === 'smart' ? 'album-badge-smart' : 'album-badge-manual'}">${a.album_type}</span>
+          <span class="text-xs" style="color:var(--muted)">${a.count} photos</span>
+        </div>`;
+
+      div.appendChild(cover);
+      div.appendChild(info);
+      grid.appendChild(div);
+    });
+  } catch (e) {
+    toast('Failed to load albums', 'error');
+  }
+}
+
+async function openAlbum(albumId, name) {
+  document.getElementById('albumsGrid').classList.add('hidden');
+  const detail = document.getElementById('albumDetail');
+  detail.classList.remove('hidden');
+  document.getElementById('albumTitle').textContent = name;
+
+  const el = document.getElementById('albumLoadMore');
+  el.dataset.albumId = albumId;
+  el.dataset.offset = 0;
+
+  try {
+    const data = await api(`/api/albums/${albumId}?limit=100&offset=0`);
+    const grid = document.getElementById('albumPhotos');
+    grid.innerHTML = '';
+    currentPhotos = data.photos;
+    data.photos.forEach(p => grid.appendChild(createPhotoCard(p)));
+    el.dataset.offset = data.photos.length;
+    el.dataset.total = data.count;
+    el.classList.toggle('hidden', data.count <= data.photos.length);
+  } catch (e) {
+    toast('Failed to load album', 'error');
+  }
+}
+
+async function loadMoreAlbum() {
+  const el = document.getElementById('albumLoadMore');
+  const albumId = el.dataset.albumId;
+  const offset = parseInt(el.dataset.offset);
+  try {
+    const data = await api(`/api/albums/${albumId}?limit=100&offset=${offset}`);
+    const grid = document.getElementById('albumPhotos');
+    data.photos.forEach(p => { grid.appendChild(createPhotoCard(p)); currentPhotos.push(p); });
+    const newOffset = offset + data.photos.length;
+    el.dataset.offset = newOffset;
+    el.classList.toggle('hidden', newOffset >= parseInt(el.dataset.total));
+  } catch (e) {
+    toast('Failed to load more photos', 'error');
+  }
+}
+
+function closeAlbum() {
+  document.getElementById('albumsGrid').classList.remove('hidden');
+  document.getElementById('albumDetail').classList.add('hidden');
+}
+
+async function createAlbum() {
+  const name = await showPrompt('New album', 'Album name…');
+  if (!name) return;
+  try {
+    await api('/api/albums', { method: 'POST', body: JSON.stringify({ name }) });
+    albumsLoaded = false;
+    loadAlbums();
+    toast('Album created!', 'success');
+  } catch(e) {
+    toast('Failed to create album', 'error');
+  }
+}
+
+async function rebuildSmartAlbums() {
+  toast('Rebuilding smart albums…');
+  try {
+    const r = await api('/api/albums/smart/rebuild', { method: 'POST' });
+    albumsLoaded = false;
+    loadAlbums();
+    toast(`Created ${r.created.length} smart albums!`, 'success');
+  } catch(e) {
+    toast('Failed: ' + e.message, 'error');
+  }
+}
+
+// ── Timeline ───────────────────────────────────────────────────────────────
+
+let timelineLoaded = false;
+
+async function loadTimeline() {
+  timelineLoaded = true;
+  const content = document.getElementById('timelineContent');
+  const loader = document.getElementById('timelineLoader');
+  loader.classList.remove('hidden');
+
+  try {
+    const data = await api('/api/timeline');
+    loader.classList.add('hidden');
+    content.innerHTML = '';
+    currentPhotos = [];
+
+    if (!data.months.length) {
+      content.innerHTML = '<p class="text-[var(--muted)] text-sm">No photos with date info. Run indexing first.</p>';
+      return;
+    }
+
+    data.months.forEach(month => {
+      const section = document.createElement('div');
+      section.className = 'timeline-month';
+      section.innerHTML = `<h2>${month.label} <span class="text-[var(--muted)] font-normal text-sm">(${month.count})</span></h2>`;
+
+      const grid = document.createElement('div');
+      grid.className = 'masonry';
+
+      month.days.forEach(day => {
+        const dayLabel = document.createElement('div');
+        dayLabel.className = 'text-xs text-[var(--muted)] px-1 mb-1 mt-3';
+        dayLabel.textContent = fmtDate(day.date) + ` (${day.count})`;
+        grid.appendChild(dayLabel);
+
+        day.photos.forEach(p => {
+          currentPhotos.push(p);
+          grid.appendChild(createPhotoCard(p));
+        });
+      });
+
+      section.appendChild(grid);
+      content.appendChild(section);
+    });
+  } catch (e) {
+    loader.classList.add('hidden');
+    toast('Failed to load timeline', 'error');
+  }
+}
+
+// ── Map ─────────────────────────────────────────────────────────────────────
+
+let mapLoaded = false;
+let leafletMap = null;
+
+async function loadMap() {
+  mapLoaded = true;
+
+  // Load Leaflet dynamically
+  if (!window.L) {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+
+    await new Promise(resolve => {
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.onload = resolve;
+      document.head.appendChild(script);
+    });
+  }
+
+  if (!leafletMap) {
+    leafletMap = L.map('map').setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors',
+    }).addTo(leafletMap);
+  }
+
+  try {
+    const photos = await api('/api/map');
+    if (!photos.length) {
+      document.querySelector('#view-map p').textContent = 'No photos with GPS data found.';
+      return;
+    }
+
+    const markers = L.markerClusterGroup ? L.markerClusterGroup() : L.layerGroup();
+
+    photos.forEach(p => {
+      const marker = L.marker([p.lat, p.lon]);
+      const container = document.createElement('div');
+      const thumb = document.createElement('img');
+      thumb.src = p.thumbnail_url;
+      thumb.alt = p.filename || 'Photo';
+      thumb.style.cssText = 'width:120px;cursor:pointer;display:block';
+      thumb.onclick = () => openModal(p.id);
+      const caption = document.createElement('small');
+      caption.textContent = fmtDate(p.taken_at);
+      container.appendChild(thumb);
+      container.appendChild(document.createElement('br'));
+      container.appendChild(caption);
+      marker.bindPopup(container);
+      markers.addLayer(marker);
+    });
+
+    leafletMap.addLayer(markers);
+    if (photos.length > 0) {
+      const bounds = L.latLngBounds(photos.map(p => [p.lat, p.lon]));
+      leafletMap.fitBounds(bounds, { padding: [20, 20] });
+    }
+  } catch(e) {
+    toast('Failed to load map photos', 'error');
+  }
+}
+
+// ── Settings ────────────────────────────────────────────────────────────────
+
+function toggleSettings() {
+  const panel  = document.getElementById('settingsPanel');
+  const toggle = document.getElementById('settingsToggle');
+  const isNowOpen = panel.classList.toggle('hidden') === false;
+  if (toggle) toggle.setAttribute('aria-expanded', isNowOpen ? 'true' : 'false');
+  if (isNowOpen) {
+    // Move focus to first interactive element in settings
+    setTimeout(() => document.getElementById('photosDir')?.focus(), 50);
+  }
+}
+
+// ── Indexing ────────────────────────────────────────────────────────────────
+
+async function startIndexing(force = false) {
+  const dir = document.getElementById('photosDir').value.trim();
+  toggleSettings();
+
+  try {
+    await api('/api/index', {
+      method: 'POST',
+      body: JSON.stringify({ photos_dir: dir || null, force_reindex: force }),
+    });
+    toast('Indexing started!', 'success');
+    pollIndexStatus();
+  } catch(e) {
+    toast('Failed to start indexing: ' + e.message, 'error');
+  }
+}
+
+let pollInterval = null;
+
+function pollIndexStatus() {
+  if (pollInterval) clearInterval(pollInterval);
+  const bar = document.getElementById('indexProgressBar');
+  bar.classList.remove('hidden');
+
+  pollInterval = setInterval(async () => {
+    try {
+      const s = await api('/api/index/status');
+      const fill = document.getElementById('progressFill');
+      const label = document.getElementById('progressLabel');
+
+      fill.style.width = s.progress_pct + '%';
+      label.textContent = s.status === 'running'
+        ? `Indexing… ${s.processed}/${s.total} photos`
+        : s.status;
+
+      if (s.status === 'done' || s.status === 'error') {
+        clearInterval(pollInterval);
+        if (s.status === 'done') {
+          fill.style.width = '100%';
+          fill.style.background = 'var(--success)';
+          label.textContent = `Done — ${s.processed} photos indexed`;
+          toast('Indexing complete!', 'success');
+          loadStats();
+          gallery.setSort(document.getElementById('sortSelect').value);
+        } else {
+          fill.style.background = 'var(--error)';
+          label.textContent = `Error: ${s.error_msg || 'indexing failed'}`;
+          toast('Indexing error: ' + s.error_msg, 'error');
+        }
+        setTimeout(() => {
+          bar.classList.add('hidden');
+          fill.style.background = '';   // reset for next run
+          fill.style.width = '0%';
+        }, 4000);
+      }
+    } catch(e) {
+      clearInterval(pollInterval);
+    }
+  }, 2000);
+}
+
+// ── Init ────────────────────────────────────────────────────────────────────
+
+(async () => {
+  await loadStats();
+  gallery.init();
+
+  // Check if indexing is already running
+  try {
+    const s = await api('/api/index/status');
+    if (s.status === 'running') pollIndexStatus();
+  } catch(e) {}
+})();
+</script>
+
+</body>
+</html>
